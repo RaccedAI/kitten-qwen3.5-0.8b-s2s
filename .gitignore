@@ -1,0 +1,14 @@
+# The weights are on Hugging Face, not in git: bash pull_models.sh fetches them.
+models/
+.cache/
+
+.venv/
+__pycache__/
+.DS_Store
+*.log
+
+# Generated audio. Only the two clips the card, tests and benchmarks use are tracked.
+/*.wav
+samples/*
+!samples/question.wav
+!samples/reply.wav

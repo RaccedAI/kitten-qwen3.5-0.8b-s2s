@@ -1,0 +1,29 @@
+{
+  "pipeline": "speech or text in -> speech out: ASR -> LLM -> TTS, with a turn detector",
+  "asr": {
+    "path": "models/kitten-asr-small-enhanced",
+    "source": "KittenML/kitten-asr-small-enhanced",
+    "revision": "28484d0fa5eb10320cdfd08280ecef04fe116367",
+    "license": "apache-2.0"
+  },
+  "llm": {
+    "path": "models/Qwen_Qwen3.5-0.8B-Q4_K_M.gguf",
+    "source": "bartowski/Qwen_Qwen3.5-0.8B-GGUF",
+    "revision": "f36b1ea49a332ede8fe5f389bbf5b3575ef71f48",
+    "base": "Qwen/Qwen3.5-0.8B",
+    "license": "apache-2.0"
+  },
+  "tts": {
+    "path": "models/kitten-tts-2-nano",
+    "source": "KittenML/kitten-tts-2-nano",
+    "revision": "0843ae614780b04e4260c91b601e374c4b81250d",
+    "license": "apache-2.0",
+    "voice": "Eleanor"
+  },
+  "turn": {
+    "path": "models/smart-turn-v3.2-cpu.onnx",
+    "source": "pipecat-ai/smart-turn-v3",
+    "revision": "f766f81d3cfdf7737ac64aad813d91bbfd56bf93",
+    "license": "bsd-2-clause"
+  }
+}

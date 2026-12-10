@@ -1,0 +1,17 @@
+# Pinned to the versions this pipeline was tested with (Python 3.12, macOS on Apple Silicon).
+kittenml==0.9.9
+# Must stay below 5: Kitten-ASR in kittenml 0.9.9 crashes on transformers 5.x (KeyError: 'default').
+transformers==4.57.6
+torch==2.15.0
+onnxruntime==1.32.0
+numpy==2.5.5
+scipy==1.18.1
+sounddevice==0.5.6
+soundfile==0.14.0
+httpx==0.29.0
+# Voice activity detection.
+silero-vad==6.3
+# Echo cancellation, used only by --aec.
+pywebrtc-audio==0.2.0
+# The TTS front end needs this spaCy model; listing it here means nothing is fetched at run time.
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
