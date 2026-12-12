@@ -5,7 +5,7 @@
 #   bash run.sh samples/question.wav reply.wav    one turn from a recording
 #   bash run.sh "What is two plus two?" reply.wav one turn from typed text
 #   bash run.sh bench/bench_latency.py            run a script against the started server
-# MODEL=/path/to.gguf serves another GGUF. Needs uv and llama-server (brew install llama.cpp).
+# MODEL=/path/to.gguf serves another GGUF. Needs uv and llama-server (brew install llama.cpp, or a CUDA build on Linux).
 # ASR_MODEL=asr.gguf ASR_MMPROJ=mmproj.gguf serves the ASR from llama.cpp as well, instead of torch (about half the
 # ASR time on an M1 Pro). Both files come from llama.cpp's convert_hf_to_gguf.py, the second with --mmproj, run on a
 # copy of models/kitten-asr-small-enhanced with "architectures": ["Qwen3ASRForConditionalGeneration"] in its
@@ -16,7 +16,8 @@ PORT=8091
 ASR_PORT=8092
 
 if [ ! -x .venv/bin/python ]; then
-  uv venv -p 3.12 .venv
+  # uv's own Python, not the system's: torch compiles GPU helpers on Linux and needs the Python headers it ships with.
+  uv venv -p 3.12 --managed-python .venv
   uv pip install -p .venv/bin/python -r requirements.txt
 fi
 

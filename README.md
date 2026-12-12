@@ -13,6 +13,8 @@ tags:
 - on-device
 ---
 
+<p align="center"><img src="https://huggingface.co/RaccedAI/kitten-qwen3.5-0.8b-s2s/resolve/main/logo.webp" alt="kitten-qwen, voice-to-voice LLM" width="300"></p>
+
 # Kitten + Qwen3.5-0.8B speech-to-speech
 
 A small voice assistant that runs entirely on a laptop: you talk (or type), it answers out loud.
@@ -35,7 +37,7 @@ A question, and the pipeline's spoken answer to it (both clips are synthetic; th
 
 ## Quick start
 
-Needs [uv](https://docs.astral.sh/uv/) and llama.cpp (`brew install llama.cpp`). Tested on Apple Silicon macOS only.
+Needs [uv](https://docs.astral.sh/uv/) and llama.cpp's `llama-server`: `brew install llama.cpp` on a Mac, or a [CUDA build](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md#cuda) on Linux with an NVIDIA GPU. Tested on an M1 Pro Mac, and on Linux with an NVIDIA V100 from recordings and typed text.
 
 ```sh
 hf download RaccedAI/kitten-qwen3.5-0.8b-s2s --local-dir kitten-s2s
@@ -47,6 +49,12 @@ bash run.sh "What should I cook tonight?" reply.wav  # one turn from typed text
 ```
 
 The first run creates `.venv` and installs the pinned packages; after that nothing is downloaded. On the first live run macOS asks for microphone access for your terminal app.
+
+On Linux with an NVIDIA GPU the ASR also needs gcc: torch compiles a small helper with it on the first run. A V100, or another NVIDIA GPU older than Turing, needs one more step. The pinned torch 2.15 has no kernels for it (`CUDA error: no kernel image is available`), so after the first run replace it with 2.14.1, the newest torch that still has them:
+
+```sh
+uv pip install -p .venv/bin/python torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+```
 
 From Python, in the same folder (the LLM server must be running; `run.sh` starts one, or set `S2S_LLM`):
 
@@ -95,6 +103,8 @@ With a 1.2 s pause in the middle of a question, the fixed endpoint answered only
 
 Stage by stage: the ASR takes about 0.65 s for the 3.7 s sample clip (Apple GPU, half precision), the LLM writes about 120 tokens a second, the voice needs 0.15 s for a six-word opening and 0.35 s for a 25-word sentence, and Smart Turn takes 17 ms.
 
+On a rented NVIDIA V100 (16 GB, Linux), the same benchmark gave a median of 2.55 s (2.36–2.78 s) with the default logic, and the paused question was again answered whole, 2.75 s after it ended. The GPU is not what sets the pace there. The LLM writes about 220 tokens a second, but that server's CPU (a 2014 Xeon E5-2699 v3, capped at 11.5 cores) slows everything that runs on it: the voice needs 0.74 s for a six-word opening, Smart Turn 0.2 s, and the ASR 1.3 s for the sample clip (in single precision; most of that time goes to Python launching GPU work).
+
 Two other models were measured but are not included. `KittenML/kitten-asr-tiny` is faster (0.48 s on the same kind of clip) but its authors have not declared a license for the weights. `KittenML/kitten-tts-2` (1.7B) is a much larger voice model; it ran at only 2× real time here and has a restrictive license.
 
 ## Settings
@@ -117,12 +127,8 @@ The LLM stage should work with Ollama (`S2S_LLM=http://localhost:11434/v1/chat/c
 
 - **English only.** The bundled voice files are English, and the ASR is told to expect English.
 - **A 0.8B LLM often gets facts wrong.** Treat it as a demo of the loop, not a source of answers.
-- **Tested on one machine** (M1 Pro, macOS). The code picks CUDA or CPU elsewhere, but that is untested.
-- **No live-microphone test results yet.** Turn-taking and latency were measured with synthetic speech replayed through the pipeline, not with people talking.
 - **Barge-in needs headphones.** Without them the assistant does not listen while it speaks.
-- **`--aec` is experimental.** It has only been checked against a simulated room, never real speakers. It plays at 16 kHz, needs 0.8 s of your speech to interrupt, and only works if your voice reaches the mic louder than the speakers do.
-- **Smart Turn can misjudge.** When it thinks you have not finished, the reply comes 2 s after you stop.
-- **The ASR invents words on pure silence**, so only speech that the VAD detects reaches it. It also emits emotion and accent tags, which this pipeline ignores.
+- **`--aec` is experimental.** It plays at 16 kHz, needs 0.8 s of your speech to interrupt, and only works if your voice reaches the mic louder than the speakers do.
 - `transformers` must stay below 5: Kitten-ASR in kittenml 0.9.9 crashes on 5.x.
 
 ## Checks

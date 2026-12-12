@@ -125,14 +125,26 @@ def turns(frames, complete=lambda audio: True, barge=0.0, soft=SOFT_S, done=DONE
             pre.clear()
 
 
+def resample(wav, sr, to):
+    """float32 audio at `sr` Hz -> at `to` Hz."""
+    if sr == to:
+        return wav
+    from scipy.signal import resample_poly
+    g = math.gcd(sr, to)
+    return resample_poly(wav, to // g, sr // g).astype(np.float32)
+
+
 def silero():
-    """speech(block) -> the probability that a BLOCK-sample block of 16 kHz audio contains speech (Silero VAD)."""
+    """speech(block) -> the probability that a BLOCK-sample block of 16 kHz audio contains speech (Silero VAD).
+    speech.reset() forgets the audio heard so far, before a new recording."""
     import torch
     threads = torch.get_num_threads()
     from silero_vad import load_silero_vad  # importing it sets torch to one thread, which would slow the ASR: undo
     torch.set_num_threads(threads)
     model = load_silero_vad(onnx=True)
-    return lambda block: model(torch.from_numpy(np.ascontiguousarray(block)), MIC_SR).item()
+    speech = lambda block: model(torch.from_numpy(np.ascontiguousarray(block)), MIC_SR).item()
+    speech.reset = model.reset_states
+    return speech
 
 
 def smart_turn():
@@ -260,16 +272,20 @@ class S2S:
         import torch
         from kittenml import KittenTTS
         from kittenml.kittenasr import KittenASR  # needs transformers<5 (kittenml 0.9.9 breaks on 5.x)
-        device = device or ("mps" if torch.backends.mps.is_available() else None)  # None: kittenml picks cuda or cpu
-        # Half precision on the Apple GPU: same transcripts, about 20% faster.
-        self.asr = None if ASR_URL else KittenASR(ASR, device=device, dtype=torch.float16 if device == "mps" else None)
+        device = device or ("mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
+        # Same transcripts in every precision. Half on the Apple GPU: about 20% faster. kittenml's CUDA default,
+        # bfloat16, is only emulated before Ampere: a V100 transcribes twice as fast in float32.
+        old_gpu = device == "cuda" and not torch.cuda.is_bf16_supported(including_emulation=False)
+        dtype = torch.float16 if device == "mps" else torch.float32 if old_gpu else None
+        self.asr = None if ASR_URL else KittenASR(ASR, device=device, dtype=dtype)
         self.tts, self.voice = KittenTTS(TTS), voice
         self.sample_rate = self.tts.sample_rate
+        self.speech = silero()  # for hear(): the ASR makes up words for audio with no speech in it
         self.history = [{"role": "system", "content": SYSTEM}]
         # The first call of each model pays one-time setup (seconds for the TTS): pay it now, not mid-turn.
         self.tts.generate("Ready.", voice=voice)
         try:
-            self.hear(np.zeros(MIC_SR, np.float32))
+            self.transcribe(np.zeros(MIC_SR, np.float32))
         except httpx.ConnectError:
             raise SystemExit(f"No ASR server at {ASR_URL}: run.sh starts one from ASR_MODEL and ASR_MMPROJ.") from None
         try:
@@ -279,7 +295,14 @@ class S2S:
             raise SystemExit(f"No LLM server at {LLM}: `bash run.sh` starts one, or point S2S_LLM at yours.") from None
 
     def hear(self, audio, sr=MIC_SR):
-        """Speech (a float32 waveform) -> text."""
+        """Speech (a float32 waveform) -> text; "" when Silero VAD hears no speech in it (the ASR would invent some)."""
+        x = resample(audio.mean(1) if audio.ndim > 1 else audio, sr, MIC_SR)
+        self.speech.reset()
+        voiced = any(self.speech(x[i:i + BLOCK]) >= VAD_ON for i in range(0, len(x) - BLOCK + 1, BLOCK))
+        return self.transcribe(audio, sr) if voiced else ""
+
+    def transcribe(self, audio, sr=MIC_SR):
+        """Any audio -> text, even silence."""
         if not ASR_URL:
             return self.asr.transcribe((audio, sr), language=LANGUAGE).strip()
         # The server is sent the prompt kittenml builds (system turn, audio, the language prefilled) and its answer
@@ -346,12 +369,8 @@ def converse(bot, frames, player, complete=lambda audio: True, barge=0.0, typed=
                     if not isinstance(x, str):
                         player.say(gen, f"you: {heard}  [ASR {time.perf_counter() - t:.2f}s]")
                     for s, wav in bot.reply(heard, stop=lambda: gen != player.gen):
-                        if player.sr != bot.sample_rate:
-                            from scipy.signal import resample_poly
-                            g = math.gcd(player.sr, bot.sample_rate)
-                            wav = resample_poly(wav, player.sr // g, bot.sample_rate // g).astype(np.float32)
                         player.say(gen, f"bot: {s}")
-                        player.push(gen, s, wav)
+                        player.push(gen, s, resample(wav, bot.sample_rate, player.sr))
                 except Exception as e:  # one failed turn must not end the conversation
                     print(f"[turn failed: {e!r}]")
             player.pending.discard(gen)
@@ -448,7 +467,8 @@ def main():
         if spoken:
             audio, sr = sf.read(src, dtype="float32")
             audio = audio.mean(1) if audio.ndim > 1 else audio  # stereo -> mono
-            bot.hear(np.zeros(sr, np.float32), sr)  # a new sample rate sets up a resampler once: not this turn's cost
+            bot.transcribe(np.zeros(sr, np.float32), sr)  # a new sample rate sets up a resampler once: not this turn's cost
+            bot.hear(np.zeros(sr, np.float32), sr)        # ...and so does the speech check in hear()
         t0 = time.perf_counter()
         heard = bot.hear(audio, sr) if spoken else src
         print(f"you: {heard}" + (f"  [ASR {time.perf_counter() - t0:.2f}s]" if spoken else ""))

@@ -76,6 +76,11 @@ voiced = np.flatnonzero(np.abs(speech) > 0.02 * np.abs(speech).max())  # the cli
 want = (voiced[-1] - voiced[0]) / MIC_SR + s2s.PRE_S + s2s.SOFT_S
 assert abs(len(got[0][1]) / MIC_SR - want) < 0.15, (want, len(got[0][1]) / MIC_SR)  # the question, not the click
 
+# --- S2S.hear(): audio without speech never reaches the ASR, which would invent words for it ---------------------------
+ear = SimpleNamespace(speech=prob, transcribe=lambda audio, sr: "words")
+assert S2S.hear(ear, got[0][1]) == S2S.hear(ear, resample_poly(speech, 3, 2), 24000) == "words"  # a turn; a 24 kHz file
+assert S2S.hear(ear, room(3)) == S2S.hear(ear, np.zeros((24000, 2), np.float32), 24000) == ""     # room noise; silence
+
 # --- sentences(): the first chunk may end at a comma ---------------------------------------------------------------
 assert list(sentences(["Paris is the capital of France, and ", "it is big. Yes! ", "Ok"])) == \
     ["Paris is the capital of France,", "and it is big.", "Yes!", "Ok"]
@@ -211,10 +216,10 @@ posted = {}
 answer = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {
     "content": "[Calm]Hello (there).[/Calm] [Pause_long] Hi. [Accent='american-english']"}}]})
 s2s.ASR_URL, s2s.httpx.post = "http://asr", lambda url, json, timeout: posted.update(json) or answer
-assert S2S.hear(None, speech) == "Hello there. Hi."                           # the markup comes off...
+assert S2S.transcribe(None, speech) == "Hello there. Hi."                     # the markup comes off...
 system, user, prefill = posted["messages"]                                    # ...and the trained prompt went out
 assert system == {"role": "system", "content": "Reference Transcript: \nEnriched Transcript:"}, system
 assert user["content"][0]["input_audio"]["format"] == "wav" and prefill["content"] == "language English<asr_text>"
 
-print("ok: turn events, real-audio endpointing, first-chunk split, playback gating, history after cancel, barge-in "
-      "and typed input, echo cancellation on a synthetic room, the ASR server request")
+print("ok: turn events, real-audio endpointing, no ASR on silence, first-chunk split, playback gating, history after "
+      "cancel, barge-in and typed input, echo cancellation on a synthetic room, the ASR server request")

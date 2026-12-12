@@ -1,4 +1,5 @@
-# Pinned to the versions this pipeline was tested with (Python 3.12, macOS on Apple Silicon).
+# Pinned to the versions this pipeline was tested with (Python 3.12; macOS on Apple Silicon, and Linux on an NVIDIA
+# V100, which needs torch 2.14.1 from the cu126 index instead: see the README).
 kittenml==0.9.9
 # Must stay below 5: Kitten-ASR in kittenml 0.9.9 crashes on transformers 5.x (KeyError: 'default').
 transformers==4.57.6
